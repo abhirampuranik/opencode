@@ -7,7 +7,6 @@ import { useDialog } from "../ui/dialog"
 import { Keymap } from "../context/keymap"
 import { useTheme } from "../context/theme"
 import { TextAttributes } from "@opentui/core"
-import { useTerminalDimensions } from "../util/terminal-dimensions"
 import type { McpServer } from "@opencode/client"
 import { useToast } from "../ui/toast"
 import { DialogErrorDetails } from "./dialog-error-details"
@@ -20,7 +19,7 @@ function statusError(status: McpServer["status"]) {
   return undefined
 }
 
-function Status(props: { status: McpServer["status"]; loading: boolean }) {
+function Status(props: { status: McpServer["status"]; loading: boolean; errorHint: boolean }) {
   if (props.loading || props.status.status === "pending") {
     return <>Connecting …</>
   }
@@ -28,7 +27,7 @@ function Status(props: { status: McpServer["status"]; loading: boolean }) {
     return <span style={{ attributes: TextAttributes.BOLD }}>Connected ✓</span>
   }
   if (props.status.status === "failed") {
-    return <>Failed !</>
+    return <>{props.errorHint ? "Failed, view error →" : "Failed !"}</>
   }
   if (props.status.status === "needs_auth") {
     return <>Sign in required →</>
@@ -44,7 +43,6 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
   const toast = useToast()
   const theme = useTheme().surface("dialog")
   const shortcuts = Keymap.useShortcuts()
-  const dimensions = useTerminalDimensions()
   const current = () => location.ref ?? data.location.default()
   const manage = () => data.location.flag("mcp_manage", current())
   const servers = createMemo(() =>
@@ -74,12 +72,6 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
     if (first) setFocused(first.name)
   })
 
-  // Add and remove make the footer too wide for the medium dialog.
-  createEffect(() => {
-    if (!detail()) dialog.setSize(manage() ? "large" : "medium")
-  })
-  const errorHint = () => focusedError() !== undefined && (!manage() || dimensions().width >= 76)
-
   const options = createMemo(() => {
     const loadingMcp = loading()
     return servers().map((server) => {
@@ -91,7 +83,7 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
         searchText: server.name,
         bg: removing ? theme.background.action.destructive.focused : undefined,
         fg: removing ? theme.text.action.destructive.focused : undefined,
-        footer: <Status status={server.status} loading={pending} />,
+        footer: <Status status={server.status} loading={pending} errorHint={manage()} />,
         footerColor: pending ? theme.text.muted : statusColor(server.status),
       }
     })
@@ -210,7 +202,8 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
                 onTrigger: (option) => remove(option.value as string),
               },
             ]}
-            footerHints={errorHint() ? [{ title: "view error", label: "enter", group: "primary" }] : []}
+            // Add and remove leave no room for this hint, so the row shows it instead.
+            footerHints={focusedError() && !manage() ? [{ title: "view error", label: "enter", group: "primary" }] : []}
           />
         }
       >
@@ -221,7 +214,10 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
             context={`Status: ${server().status.status}\nConfiguration: mcp.servers.${server().name}${
               server().integrationID ? `\nIntegration: ${server().integrationID}` : ""
             }`}
-            onBack={() => setDetail(undefined)}
+            onBack={() => {
+              setDetail(undefined)
+              dialog.setSize("medium")
+            }}
           />
         )}
       </Show>

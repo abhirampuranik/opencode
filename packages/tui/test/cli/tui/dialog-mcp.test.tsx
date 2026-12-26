@@ -118,12 +118,12 @@ test("adds a local MCP server and removes one after confirming", async () => {
   }
 })
 
-test.each([100, 80, 64])("keeps the footer on one row for a failed MCP server at %i columns", async (width) => {
+test.each([100, 64])("keeps the footer on one row for a failed MCP server at %i columns", async (width) => {
   const fixture = await renderMcp({ manage: true, failed: true, width, newDesigns: true })
 
   try {
     await fixture.app.waitForFrame((frame) => /add ctrl\+a .*retry space .*remove ctrl\+d/.test(frame))
-    expect(fixture.app.captureCharFrame().includes("view error enter")).toBe(width >= 80)
+    expect(fixture.app.captureCharFrame()).toContain("Failed, view error →")
     fixture.app.mockInput.pressEnter()
     await fixture.app.waitForFrame((frame) => frame.includes("MCP server: linear"))
   } finally {
