@@ -118,6 +118,19 @@ test("adds a local MCP server and removes one after confirming", async () => {
   }
 })
 
+test.each([100, 80, 64])("keeps the footer on one row for a failed MCP server at %i columns", async (width) => {
+  const fixture = await renderMcp({ manage: true, failed: true, width, newDesigns: true })
+
+  try {
+    await fixture.app.waitForFrame((frame) => /add ctrl\+a .*retry space .*remove ctrl\+d/.test(frame))
+    expect(fixture.app.captureCharFrame().includes("view error enter")).toBe(width >= 80)
+    fixture.app.mockInput.pressEnter()
+    await fixture.app.waitForFrame((frame) => frame.includes("MCP server: linear"))
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
 test("hides add and remove without the mcp_manage flag", async () => {
   const fixture = await renderMcp()
 
@@ -131,6 +144,8 @@ test("hides add and remove without the mcp_manage flag", async () => {
 
 async function renderMcp(options?: {
   manage?: boolean
+  width?: number
+  newDesigns?: boolean
   failed?: boolean
   complete?: boolean
   location?: { directory: string; workspaceID?: string }
@@ -225,7 +240,9 @@ async function renderMcp(options?: {
   const app = await testRender(
     () => (
       <TestTuiContexts>
-        <ConfigProvider config={createTuiResolvedConfig()}>
+        <ConfigProvider
+          config={createTuiResolvedConfig({ experimental: { "new-designs": options?.newDesigns ?? false } })}
+        >
           <Keymap.Provider>
             <ToastProvider>
               <RouteProvider initialRoute={{ type: "session", sessionID: "ses_existing" }}>
@@ -246,7 +263,7 @@ async function renderMcp(options?: {
         </ConfigProvider>
       </TestTuiContexts>
     ),
-    { width: 100, height: 30, kittyKeyboard: true },
+    { width: options?.width ?? 100, height: 30, kittyKeyboard: true },
   )
   app.renderer.start()
   return {

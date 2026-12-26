@@ -7,6 +7,7 @@ import { useDialog } from "../ui/dialog"
 import { Keymap } from "../context/keymap"
 import { useTheme } from "../context/theme"
 import { TextAttributes } from "@opentui/core"
+import { useTerminalDimensions } from "../util/terminal-dimensions"
 import type { McpServer } from "@opencode/client"
 import { useToast } from "../ui/toast"
 import { DialogErrorDetails } from "./dialog-error-details"
@@ -43,6 +44,7 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
   const toast = useToast()
   const theme = useTheme().surface("dialog")
   const shortcuts = Keymap.useShortcuts()
+  const dimensions = useTerminalDimensions()
   const current = () => location.ref ?? data.location.default()
   const manage = () => data.location.flag("mcp_manage", current())
   const servers = createMemo(() =>
@@ -71,6 +73,12 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
     const first = servers()[0]
     if (first) setFocused(first.name)
   })
+
+  // Add and remove make the footer too wide for the medium dialog.
+  createEffect(() => {
+    if (!detail()) dialog.setSize(manage() ? "large" : "medium")
+  })
+  const errorHint = () => focusedError() !== undefined && (!manage() || dimensions().width >= 76)
 
   const options = createMemo(() => {
     const loadingMcp = loading()
@@ -202,7 +210,7 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
                 onTrigger: (option) => remove(option.value as string),
               },
             ]}
-            footerHints={focusedError() ? [{ title: "view error", label: "enter", group: "primary" }] : []}
+            footerHints={errorHint() ? [{ title: "view error", label: "enter", group: "primary" }] : []}
           />
         }
       >
@@ -213,10 +221,7 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
             context={`Status: ${server().status.status}\nConfiguration: mcp.servers.${server().name}${
               server().integrationID ? `\nIntegration: ${server().integrationID}` : ""
             }`}
-            onBack={() => {
-              setDetail(undefined)
-              dialog.setSize("medium")
-            }}
+            onBack={() => setDetail(undefined)}
           />
         )}
       </Show>
