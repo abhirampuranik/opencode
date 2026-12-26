@@ -2568,4 +2568,60 @@ describe("Config", () => {
       }),
     ),
   )
+
+  it.live("adds and removes MCP servers in project files only", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) => {
+        const global = path.join(tmp.path, "global")
+        const project = path.join(tmp.path, "project")
+        const file = path.join(project, "opencode.jsonc")
+        const globalText = JSON.stringify({ mcp: { servers: { shared: { type: "local", command: ["shared"] } } } })
+        return Effect.promise(async () => {
+          await fs.mkdir(global, { recursive: true })
+          await fs.mkdir(project, { recursive: true })
+          await fs.writeFile(path.join(global, "opencode.json"), globalText)
+          await fs.writeFile(
+            file,
+            `{
+  // kept
+  "mcp": {
+    "legacy": { "type": "local", "command": ["legacy"] },
+    "servers": {
+      "docs": { "type": "remote", "url": "https://example.com/mcp" },
+    },
+  },
+}
+`,
+          )
+        }).pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              const config = yield* Config.Service
+              const names = Effect.map(config.entries(), (entries) =>
+                entries
+                  .flatMap((entry) => (entry.type === "document" ? Object.keys(entry.info.mcp?.servers ?? {}) : []))
+                  .toSorted(),
+              )
+              yield* config.mcpServer!("echo", { type: "local", command: ["echo"] })
+              expect(yield* names).toEqual(["docs", "echo", "legacy", "shared"])
+              yield* config.mcpServer!("legacy", undefined)
+              yield* config.mcpServer!("echo", undefined)
+              // The last server has a trailing comma, which must not be left behind.
+              yield* config.mcpServer!("docs", undefined)
+              expect(yield* names).toEqual(["shared"])
+              yield* config.mcpServer!("echo", { type: "local", command: ["echo"] })
+              expect(yield* names).toEqual(["echo", "shared"])
+              expect(yield* Effect.promise(() => fs.readFile(file, "utf8"))).toContain("// kept")
+
+              const refused = yield* config.mcpServer!("shared", undefined).pipe(Effect.flip)
+              expect(refused.message).toContain(path.join(global, "opencode.json"))
+              expect(yield* Effect.promise(() => fs.readFile(path.join(global, "opencode.json"), "utf8"))).toBe(
+                globalText,
+              )
+            }).pipe(Effect.provide(testLayer(project, global))),
+          ),
+        )
+      }),
+    ),
+  )
 })

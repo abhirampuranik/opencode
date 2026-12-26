@@ -1,10 +1,12 @@
+import { Config } from "@opencode/core/config"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Mcp } from "@opencode/core/mcp/index"
 import { PtyTicket } from "@opencode/core/pty/ticket"
 import { McpTool } from "@opencode/core/tool/mcp"
-import { ForbiddenError, McpServerNotFoundError } from "@opencode/protocol/errors"
+import { ForbiddenError, InvalidRequestError, McpServerNotFoundError } from "@opencode/protocol/errors"
 import { PTY_CONNECT_TOKEN_HEADER, PTY_CONNECT_TOKEN_HEADER_VALUE } from "@opencode/protocol/groups/pty"
+import type { ServerConfig } from "@opencode/schema/mcp"
 import { Effect, Queue } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -19,6 +21,21 @@ import { missingSession } from "./session-error"
 
 const notFound = <A, R>(effect: Effect.Effect<A, Mcp.NotFoundError, R>) =>
   effect.pipe(Effect.mapError((error) => new McpServerNotFoundError({ server: error.server, message: error.message })))
+
+// The config reload that follows the write connects or stops the server.
+const persist = Effect.fnUntraced(function* (name: string, server: ServerConfig | undefined) {
+  const config = yield* Config.Service
+  if (!config.mcpServer) return yield* Effect.die(new Error("Config updates are unavailable"))
+  yield* config
+    .mcpServer(name, server)
+    .pipe(
+      Effect.catch((error) =>
+        error._tag === "Config.McpServerError"
+          ? Effect.fail(new InvalidRequestError({ message: error.message, kind: "mcp_config" }))
+          : Effect.die(error),
+      ),
+    )
+})
 
 const refused = (error: McpTool.AppRefusedError) => new ForbiddenError({ message: error.message })
 
@@ -41,7 +58,8 @@ export const McpHandler = HttpApiBuilder.group(Api, "server.mcp", (handlers) =>
         "mcp.add",
         Effect.fnUntraced(function* (ctx) {
           const service = yield* Mcp.Service
-          yield* service.add(ctx.params.server, ctx.payload.config)
+          if (ctx.payload.persist) yield* persist(ctx.params.server, ctx.payload.config)
+          else yield* service.add(ctx.params.server, ctx.payload.config)
           return HttpApiSchema.NoContent.make()
         }),
       )
@@ -49,7 +67,8 @@ export const McpHandler = HttpApiBuilder.group(Api, "server.mcp", (handlers) =>
         "mcp.remove",
         Effect.fnUntraced(function* (ctx) {
           const service = yield* Mcp.Service
-          yield* notFound(service.remove(ctx.params.server))
+          if (ctx.query.persist) yield* persist(ctx.params.server, undefined)
+          else yield* notFound(service.remove(ctx.params.server))
           return HttpApiSchema.NoContent.make()
         }),
       )

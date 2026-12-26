@@ -1914,6 +1914,7 @@ export type ExperimentalMcpAddInput = {
   readonly server: string
   readonly location?: { readonly directory?: string | undefined } | undefined
   readonly config: Mcp.LocalConfig | Mcp.RemoteConfig
+  readonly persist?: boolean | undefined
 }
 export type ExperimentalMcpAddOutput = void
 export type ExperimentalMcpAddOperation<E = never> = (
@@ -1923,6 +1924,7 @@ export type ExperimentalMcpAddOperation<E = never> = (
 export type ExperimentalMcpRemoveInput = {
   readonly server: string
   readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly persist?: boolean | undefined
 }
 export type ExperimentalMcpRemoveOutput = void
 export type ExperimentalMcpRemoveOperation<E = never> = (

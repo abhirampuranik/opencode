@@ -1,4 +1,5 @@
 /** @jsxImportSource @opentui/solid */
+import { TextareaRenderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { expect, test } from "bun:test"
 import { onMount } from "solid-js"
@@ -75,7 +76,61 @@ test("opens an investigation draft for a failed MCP server at its originating lo
   }
 })
 
+test("adds a local MCP server and removes one after confirming", async () => {
+  const fixture = await renderMcp({ manage: true })
+  const input = fixture.app.mockInput
+  // DialogPrompt focuses its input on a timer, so typing waits for the focus as well as the title.
+  const prompt = (title: string) =>
+    fixture.app.waitForFrame(
+      (frame) => frame.includes(title) && fixture.app.renderer.currentFocusedRenderable instanceof TextareaRenderable,
+    )
+
+  try {
+    await fixture.app.waitForFrame((frame) => frame.includes("add ctrl+a"))
+    input.pressKey("d", { ctrl: true })
+    await fixture.app.waitForFrame((frame) => frame.includes("again to confirm"))
+    expect(fixture.changes).toEqual([])
+    input.pressKey("d", { ctrl: true })
+    await fixture.app.waitForFrame((frame) => frame.includes("MCP servers") && fixture.changes.length === 1)
+
+    input.pressKey("a", { ctrl: true })
+    await fixture.app.waitForFrame((frame) => frame.includes("Add MCP server"))
+    input.pressArrow("down")
+    input.pressEnter()
+    await prompt("MCP server name")
+    await input.typeText("files")
+    input.pressEnter()
+    await prompt("MCP server command")
+    await input.typeText("npx -y 'my server' --root=\"a b\"")
+    input.pressEnter()
+    await fixture.app.waitForFrame((frame) => frame.includes("MCP servers") && fixture.changes.length === 2)
+
+    expect(fixture.changes).toEqual([
+      { method: "DELETE", path: "/api/experimental/mcp/linear", persist: "true" },
+      {
+        method: "PUT",
+        path: "/api/experimental/mcp/files",
+        body: { config: { type: "local", command: ["npx", "-y", "my server", "--root=a b"] }, persist: true },
+      },
+    ])
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
+test("hides add and remove without the mcp_manage flag", async () => {
+  const fixture = await renderMcp()
+
+  try {
+    await fixture.app.waitForFrame((frame) => frame.includes("Sign in required"))
+    expect(fixture.app.captureCharFrame()).not.toContain("ctrl+a")
+  } finally {
+    fixture.app.renderer.destroy()
+  }
+})
+
 async function renderMcp(options?: {
+  manage?: boolean
   failed?: boolean
   complete?: boolean
   location?: { directory: string; workspaceID?: string }
@@ -85,12 +140,23 @@ async function renderMcp(options?: {
   let connect = 0
   let polls = 0
   let route!: ReturnType<typeof useRoute>
-  const calls = createFetch((url, request) => {
+  const changes: unknown[] = []
+  const calls = createFetch(async (url, request) => {
     const location = {
       ...(options?.location ?? { directory: process.cwd() }),
       project: { id: "proj_test", directory: process.cwd(), canonical: process.cwd() },
     }
     if (url.pathname === "/api/location") return json(location)
+    if (url.pathname === "/api/experimental/flag")
+      return json({ location, data: { mcp_manage: options?.manage ?? false } })
+    if (url.pathname.match(/^\/api\/experimental\/mcp\/[^/]+$/)) {
+      changes.push(
+        request.method === "PUT"
+          ? { method: request.method, path: url.pathname, body: await request.json() }
+          : { method: request.method, path: url.pathname, persist: url.searchParams.get("persist") },
+      )
+      return new Response(null, { status: 204 })
+    }
     if (url.pathname === "/api/mcp")
       return json({
         location,
@@ -150,6 +216,7 @@ async function renderMcp(options?: {
       void Promise.all([
         data.location.mcp.server.sync(options?.location),
         data.location.integration.sync(options?.location),
+        data.location.flags.sync(options?.location),
       ]).then(() => dialog.replace(() => <DialogMcp />))
     })
     return null
@@ -184,6 +251,7 @@ async function renderMcp(options?: {
   app.renderer.start()
   return {
     app,
+    changes,
     get route() {
       return route
     },

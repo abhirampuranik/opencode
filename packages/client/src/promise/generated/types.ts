@@ -3171,6 +3171,7 @@ export type ConfigEntry =
           rich_media?: boolean
           mcp_apps?: boolean
           sidebar_multi_select?: boolean
+          mcp_manage?: boolean
           video_generate?:
             | boolean
             | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string }; duration?: number }
@@ -4977,6 +4978,7 @@ export type ExperimentalMcpAddInput = {
         readonly protocol?: "legacy" | "auto" | "2026-07-28"
         readonly pool?: boolean
       }
+  readonly persist?: boolean | null | undefined
 }
 
 export type ExperimentalMcpAddOutput = void
@@ -4984,6 +4986,7 @@ export type ExperimentalMcpAddOutput = void
 export type ExperimentalMcpRemoveInput = {
   readonly server: string
   readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly persist?: boolean | undefined
 }
 
 export type ExperimentalMcpRemoveOutput = void

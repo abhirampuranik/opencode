@@ -8311,6 +8311,21 @@
                         "$ref": "#/components/schemas/Mcp.RemoteConfigEncoded"
                       }
                     ]
+                  },
+                  "persist": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "allOf": [
+                      {
+                        "description": "Save the server to the project's config file instead of adding it until restart."
+                      }
+                    ]
                   }
                 },
                 "required": ["config"],
@@ -8357,6 +8372,16 @@
             "style": "deepObject",
             "explode": true,
             "description": "Location to run the request in, sent as location[directory]. Omit to use the server's default location."
+          },
+          {
+            "name": "persist",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "required": false,
+            "description": "Remove the server from the project's config files instead of until restart."
           }
         ],
         "security": [],
@@ -8402,7 +8427,7 @@
             }
           }
         },
-        "description": "Stop an MCP server and remove it from the runtime set until restart.",
+        "description": "Stop an MCP server and remove it, until restart unless `persist` is set.",
         "summary": "Remove MCP server"
       }
     },
@@ -21670,6 +21695,9 @@
                 "type": "boolean"
               },
               "sidebar_multi_select": {
+                "type": "boolean"
+              },
+              "mcp_manage": {
                 "type": "boolean"
               },
               "video_generate": {

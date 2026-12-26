@@ -1344,15 +1344,16 @@ const EndpointExperimentalMcpAdd = (raw: RawClient["server.mcp"]) => (input: Exp
     raw["mcp.add"]({
       params: { server: input["server"] },
       query: { location: input["location"] },
-      payload: { config: input["config"] },
+      payload: { config: input["config"], persist: input["persist"] },
     }).pipe(Effect.mapError(mapClientError)),
   )
 
 const EndpointExperimentalMcpRemove = (raw: RawClient["server.mcp"]) => (input: ExperimentalMcpRemoveInput) =>
   preserveEffect<ExperimentalMcpRemoveOutput>()(
-    raw["mcp.remove"]({ params: { server: input["server"] }, query: { location: input["location"] } }).pipe(
-      Effect.mapError(mapClientError),
-    ),
+    raw["mcp.remove"]({
+      params: { server: input["server"] },
+      query: { location: input["location"], persist: input["persist"] },
+    }).pipe(Effect.mapError(mapClientError)),
   )
 
 const EndpointExperimentalMcpConnect = (raw: RawClient["server.mcp"]) => (input: ExperimentalMcpConnectInput) =>

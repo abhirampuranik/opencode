@@ -1497,6 +1497,7 @@ declare module "opencode:plugin" {
       rich_media?: boolean
       mcp_apps?: boolean
       sidebar_multi_select?: boolean
+      mcp_manage?: boolean
       video_generate?: boolean | {
         model?: ConfigModelShort | {
           providerID: string
@@ -5245,6 +5246,7 @@ declare module "opencode:plugin" {
           server: string
           location?: { directory?: string }
           config: McpLocalConfigEncoded | McpRemoteConfigEncoded
+          persist?: boolean | null
         }) => Promise<void>
         app: {
           call: (input: {
@@ -5288,6 +5290,7 @@ declare module "opencode:plugin" {
         remove: (input: {
           server: string
           location?: { directory?: string }
+          persist?: boolean
         }) => Promise<void>
       }
       media: {

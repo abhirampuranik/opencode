@@ -243,6 +243,8 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { name: "permission.prompt.fullscreen", default: "\"ctrl+f\"", description: "Toggle permission prompt fullscreen" },
     Definition { name: "plugins.toggle", default: "\"return\"", description: "Toggle plugin" },
     Definition { name: "dialog.mcp.toggle", default: "\"space\"", description: "Toggle MCP server" },
+    Definition { name: "dialog.mcp.add", default: "\"ctrl+a\"", description: "Add MCP server" },
+    Definition { name: "dialog.mcp.remove", default: "\"ctrl+d\"", description: "Remove MCP server" },
     Definition { name: "dialog.plugins.error", default: "\"space\"", description: "View plugin error" },
     Definition { name: "dialog.plugins.update", default: "\"ctrl+u\"", description: "Update plugin from plugin dialog" },
     Definition { name: "dialog.plugins.check", default: "\"ctrl+r\"", description: "Check for plugin updates from plugin dialog" },

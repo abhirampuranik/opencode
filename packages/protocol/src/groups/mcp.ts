@@ -2,9 +2,15 @@ import { Mcp } from "@opencode/schema/mcp"
 import { Location } from "@opencode/schema/location"
 import { PtyTicket } from "@opencode/schema/pty-ticket"
 import { Session } from "@opencode/schema/session"
-import { Context, Schema } from "effect"
+import { Context, Schema, SchemaGetter } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, OpenApi } from "effect/http-api"
-import { ForbiddenError, LocationNotFoundError, McpServerNotFoundError, SessionNotFoundError } from "../errors.js"
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  LocationNotFoundError,
+  McpServerNotFoundError,
+  SessionNotFoundError,
+} from "../errors.js"
 import { LocationQuery, locationQueryOpenApi } from "./location.js"
 import { PTY_CONNECT_TICKET_QUERY, PTY_CONNECT_TOKEN_HEADER, PTY_CONNECT_TOKEN_HEADER_VALUE } from "./pty.js"
 
@@ -13,6 +19,13 @@ export const MCP_CLIENT_PATH = "/api/experimental/client-mcp"
 export function hasMcpClientTicketURL(url: URL) {
   return url.pathname === MCP_CLIENT_PATH && !!url.searchParams.get(PTY_CONNECT_TICKET_QUERY)
 }
+
+const BooleanFromString = Schema.Literals(["true", "false"]).pipe(
+  Schema.decodeTo(Schema.Boolean, {
+    decode: SchemaGetter.transform((value) => value === "true"),
+    encode: SchemaGetter.transform((value): "true" | "false" => (value ? "true" : "false")),
+  }),
+)
 
 const McpClientQuery = Schema.Struct({
   ...LocationQuery.fields,
@@ -45,8 +58,14 @@ export const makeMcpGroup = <LocationId extends HttpApiMiddleware.AnyId, Locatio
         query: LocationQuery,
         // Wrapped in a struct because the client codegen flattens payload fields and cannot
         // represent a top-level union payload.
-        payload: Schema.Struct({ config: Mcp.ServerConfig }),
+        payload: Schema.Struct({
+          config: Mcp.ServerConfig,
+          persist: Schema.Boolean.pipe(Schema.optional).annotateKey({
+            description: "Save the server to the project's config file instead of adding it until restart.",
+          }),
+        }),
         success: HttpApiSchema.NoContent,
+        error: InvalidRequestError,
       })
         .annotateMerge(locationQueryOpenApi)
         .annotateMerge(
@@ -60,16 +79,21 @@ export const makeMcpGroup = <LocationId extends HttpApiMiddleware.AnyId, Locatio
     .add(
       HttpApiEndpoint.delete("mcp.remove", "/api/experimental/mcp/:server", {
         params: { server: Schema.String },
-        query: LocationQuery,
+        query: Schema.Struct({
+          ...LocationQuery.fields,
+          persist: BooleanFromString.pipe(Schema.optional).annotateKey({
+            description: "Remove the server from the project's config files instead of until restart.",
+          }),
+        }),
         success: HttpApiSchema.NoContent,
-        error: McpServerNotFoundError,
+        error: [McpServerNotFoundError, InvalidRequestError],
       })
         .annotateMerge(locationQueryOpenApi)
         .annotateMerge(
           OpenApi.annotations({
             identifier: "experimental.mcp.remove",
             summary: "Remove MCP server",
-            description: "Stop an MCP server and remove it from the runtime set until restart.",
+            description: "Stop an MCP server and remove it, until restart unless `persist` is set.",
           }),
         ),
     )

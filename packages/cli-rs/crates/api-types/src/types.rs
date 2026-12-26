@@ -7993,6 +7993,7 @@ pub struct ExperimentalMcpAddInput {
     pub server: String,
     pub location: Option<LocationQueryInput>,
     pub config: ExperimentalMcpAddInputConfig,
+    pub persist: Option<Option<bool>>,
 }
 
 /// Input of `Client::experimental_mcp_remove`.
@@ -8000,6 +8001,7 @@ pub struct ExperimentalMcpAddInput {
 pub struct ExperimentalMcpRemoveInput {
     pub server: String,
     pub location: Option<LocationQueryInput>,
+    pub persist: Option<bool>,
 }
 
 /// Input of `Client::experimental_mcp_connect`.
@@ -14904,6 +14906,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     pub mcp_apps: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_multi_select: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_manage: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_generate: Option<ConfigEntryDocumentInfoExperimentalVideoGenerate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

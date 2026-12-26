@@ -4,7 +4,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
 import { isRecord } from "@opencode/util/record"
-import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
+import { applyEdits, findNodeAtLocation, modify, type ParseError, parse, parseTree } from "jsonc-parser"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
 import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
 import { App } from "./app.js"
@@ -24,6 +24,7 @@ import { ConfigWatch } from "./config/watch.js"
 import { ConfigIntegration } from "./config/integration.js"
 import { ManagedPolicy } from "./managed-policy.js"
 import { Connection } from "@opencode/schema/connection"
+import type { ServerConfig } from "@opencode/schema/mcp"
 import { WellKnown } from "./wellknown.js"
 import { AppProcess } from "@opencode/util/process"
 import { ChildProcess } from "effect/process"
@@ -49,6 +50,10 @@ export function parseInline(text: string): Option.Option<Document> {
 
 export type IntegrationResult = ConfigIntegration.IntegrationResult
 
+export class McpServerError extends Schema.TaggedError<McpServerError>()("Config.McpServerError", {
+  message: Schema.String,
+}) {}
+
 export interface Interface {
   /** Returns location config documents and discovery sources from lowest to highest priority. */
   readonly entries: () => Effect.Effect<Entry[]>
@@ -65,6 +70,14 @@ export interface Interface {
   readonly changes: () => Stream.Stream<Watcher.Update>
   /** Updates supported global config fields while preserving unrelated JSONC content. */
   readonly update?: (patch: Patch) => Effect.Effect<void, FSUtil.Error>
+  /**
+   * Writes an MCP server to the project's config file, or removes it with `undefined`, preserving unrelated JSONC
+   * content. Only project files are edited: removing a server that another source also defines fails.
+   */
+  readonly mcpServer?: (
+    name: string,
+    server: ServerConfig | undefined,
+  ) => Effect.Effect<void, McpServerError | FSUtil.Error>
   /**
    * Replaces, or clears with `undefined`, the document an integration connection contributes. It loads right after
    * managed policies: its settings layer below remote, user, and project config, while its policies outrank theirs.
@@ -590,6 +603,56 @@ export const layer = (options?: Options) =>
         (effect) => updateLock.withPermit(effect),
       )
 
+      const mcpServer = Effect.fn("Config.mcpServer")(
+        function* (name: string, server: ServerConfig | undefined) {
+          if (options?.project === false)
+            return yield* new McpServerError({ message: "Project configuration is disabled" })
+          const defining = configs.filter(
+            (entry): entry is Document =>
+              entry.type === "document" && Object.hasOwn(entry.info.mcp?.servers ?? {}, name),
+          )
+          const files = defining.flatMap((entry) => (entry.path && isProjectFile(entry.path) ? [entry.path] : []))
+          if (!server && files.length < defining.length)
+            return yield* new McpServerError({
+              message: `MCP server "${name}" is configured outside this project, in ${
+                defining.find((entry) => !entry.path || !files.includes(entry.path))?.path ?? "managed configuration"
+              }`,
+            })
+          if (!server && !files.length)
+            return yield* new McpServerError({ message: `MCP server "${name}" is not in a config file` })
+
+          // Same lookup order as `opencode mcp add`.
+          const candidates = [location.directory, path.join(location.directory, ".opencode")].flatMap((directory) =>
+            ConfigDiscovery.names.map((file) => path.join(directory, file)),
+          )
+          const targets = server
+            ? [files.at(-1) ?? (yield* Effect.filter(candidates, fs.isFile)).at(0) ?? candidates[0]!]
+            : files
+          yield* Effect.forEach(
+            targets,
+            (file) =>
+              Effect.gen(function* () {
+                const text = (yield* fs.readFileStringSafe(file)) ?? "{}\n"
+                const errors: ParseError[] = []
+                if (!isRecord(parse(text, errors, { allowTrailingComma: true })) || errors.length)
+                  return yield* new McpServerError({ message: `Invalid configuration: ${file}` })
+                const updated = applyMcpServer(text, name, server)
+                yield* fs.writeWithDirs(file, updated.endsWith("\n") ? updated : `${updated}\n`)
+              }),
+            { discard: true },
+          )
+          yield* reload().pipe(
+            Effect.provide(context),
+            Effect.catchCause((cause) => Effect.logError("failed to reload config", { cause })),
+          )
+        },
+        (effect) => updateLock.withPermit(effect),
+      )
+
+      const isProjectFile = (file: AbsolutePath) =>
+        sources.direct.includes(file) ||
+        [location.directory, ...sources.project.map((root) => root.path)].some((root) => root === path.dirname(file))
+
       return Service.of({
         entries: Effect.fnUntraced(function* () {
           return configs
@@ -601,6 +664,7 @@ export const layer = (options?: Options) =>
           }),
         changes: () => Stream.fromPubSub(updates),
         update,
+        mcpServer,
         integration: Effect.fn("Config.integration")(
           function* (integrationID, document) {
             if (!isDeepStrictEqual(integrations.get(integrationID), document)) {
@@ -663,6 +727,27 @@ function applyPatch(text: string, patch: Patch) {
     : withShell
   if (patch.experimental?.mcp_apps === undefined) return withAgents
   return editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
+}
+
+function applyMcpServer(text: string, name: string, server: ServerConfig | undefined) {
+  // V1 kept servers directly under `mcp`, beside where `servers` and `timeout` are now.
+  const current = name === "servers" || name === "timeout" ? text : removeMcpEntry(text, ["mcp"], name)
+  return server
+    ? editConfigJson(current, ["mcp", "servers", name], server)
+    : removeMcpEntry(current, ["mcp", "servers"], name)
+}
+
+function removeMcpEntry(text: string, parent: string[], name: string) {
+  if (!hasConfigPath(text, [...parent, name])) return text
+  // jsonc-parser leaves a lone comma when it removes an object's only property and that has a trailing comma.
+  if (!hasSiblings(text, parent)) return editConfigJson(text, parent, {})
+  return editConfigJson(text, [...parent, name], undefined)
+}
+
+function hasSiblings(text: string, parent: string[]) {
+  const tree = parseTree(text, [], { allowTrailingComma: true })
+  const node = tree && findNodeAtLocation(tree, parent)
+  return (node?.children?.length ?? 0) > 1
 }
 
 function applyAgentModelPatch(text: string, id: string, model: string | null) {

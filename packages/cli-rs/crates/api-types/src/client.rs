@@ -1143,6 +1143,9 @@ pub fn experimental_mcp_add(input: &ExperimentalMcpAddInput) -> Call<()> {
         call.query("location", value);
     }
     call.field("config", &input.config);
+    if let Some(value) = &input.persist {
+        call.field("persist", value);
+    }
     call
 }
 
@@ -1152,6 +1155,9 @@ pub fn experimental_mcp_remove(input: &ExperimentalMcpRemoveInput) -> Call<()> {
     call.path = format!("/api/experimental/mcp/{}", call.param(&input.server));
     if let Some(value) = &input.location {
         call.query("location", value);
+    }
+    if let Some(value) = &input.persist {
+        call.query("persist", value);
     }
     call
 }
@@ -3153,6 +3159,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 server: field(input, "server")?,
                 location: field(input, "location")?,
                 config: field(input, "config")?,
+                persist: field(input, "persist")?,
             })
             .cast())
         })()),
@@ -3160,6 +3167,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(experimental_mcp_remove(&ExperimentalMcpRemoveInput {
                 server: field(input, "server")?,
                 location: field(input, "location")?,
+                persist: field(input, "persist")?,
             })
             .cast())
         })()),

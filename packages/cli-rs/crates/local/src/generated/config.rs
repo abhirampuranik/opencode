@@ -235,6 +235,8 @@ pub const KEYBIND_NAMES: &[&str] = &[
     "permission.prompt.fullscreen",
     "plugins.toggle",
     "dialog.mcp.toggle",
+    "dialog.mcp.add",
+    "dialog.mcp.remove",
     "dialog.plugins.error",
     "dialog.plugins.update",
     "dialog.plugins.check",
@@ -440,6 +442,8 @@ pub const V1_KEYBIND_NAMES: &[&str] = &[
     "permission.prompt.fullscreen",
     "plugins.toggle",
     "dialog.mcp.toggle",
+    "dialog.mcp.add",
+    "dialog.mcp.remove",
     "terminal_suspend",
     "terminal_title_toggle",
 ];

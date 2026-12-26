@@ -4,12 +4,14 @@ import { useClient } from "../context/client"
 import { pipe, sortBy } from "remeda"
 import { DialogSelect } from "../ui/dialog-select"
 import { useDialog } from "../ui/dialog"
+import { Keymap } from "../context/keymap"
 import { useTheme } from "../context/theme"
 import { TextAttributes } from "@opentui/core"
 import type { McpServer } from "@opencode/client"
 import { useToast } from "../ui/toast"
 import { DialogErrorDetails } from "./dialog-error-details"
 import { DialogIntegration } from "./dialog-integration"
+import { DialogMcpAdd } from "./dialog-mcp-add"
 import { useLocation } from "../context/location"
 
 function statusError(status: McpServer["status"]) {
@@ -40,7 +42,9 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
   const location = useLocation()
   const toast = useToast()
   const theme = useTheme().surface("dialog")
+  const shortcuts = Keymap.useShortcuts()
   const current = () => location.ref ?? data.location.default()
+  const manage = () => data.location.flag("mcp_manage", current())
   const servers = createMemo(() =>
     pipe(
       data.location.mcp.server.list(current()) ?? [],
@@ -52,6 +56,7 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
   const [detail, setDetail] = createSignal<McpServer | undefined>(
     props.details && initial?.status.status === "failed" ? initial : undefined,
   )
+  const [confirming, setConfirming] = createSignal<string>()
   const [loading, setLoading] = createSignal<ReadonlySet<string>>(new Set())
 
   const statusColor = (status: McpServer["status"]) => {
@@ -71,9 +76,13 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
     const loadingMcp = loading()
     return servers().map((server) => {
       const pending = loadingMcp.has(server.name) || server.status.status === "pending"
+      const removing = confirming() === server.name
       return {
         value: server.name,
-        title: server.name,
+        title: removing ? `Press ${shortcuts.get("dialog.mcp.remove")} again to confirm` : server.name,
+        searchText: server.name,
+        bg: removing ? theme.background.action.destructive.focused : undefined,
+        fg: removing ? theme.text.action.destructive.focused : undefined,
         footer: <Status status={server.status} loading={pending} />,
         footerColor: pending ? theme.text.muted : statusColor(server.status),
       }
@@ -127,7 +136,10 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
     setLoading((prev) => new Set(prev).add(name))
     const target = current()
     const input = { server: name, location: { directory: target.directory } }
-    const call = server.status.status === "connected" ? client.api.experimental.mcp.disconnect(input) : client.api.experimental.mcp.connect(input)
+    const call =
+      server.status.status === "connected"
+        ? client.api.experimental.mcp.disconnect(input)
+        : client.api.experimental.mcp.connect(input)
     void call.catch(toast.error).finally(() =>
       setLoading((prev) => {
         const next = new Set(prev)
@@ -135,6 +147,19 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
         return next
       }),
     )
+  }
+
+  const remove = (name: string) => {
+    if (loading().has(name)) return
+    if (confirming() !== name) {
+      setConfirming(name)
+      return
+    }
+    setConfirming(undefined)
+    void client.api.experimental.mcp
+      .remove({ server: name, persist: true, location: { directory: current().directory } })
+      .then(() => toast.show({ variant: "success", message: `Removed MCP server ${name}` }))
+      .catch(toast.error)
   }
 
   return (
@@ -149,7 +174,10 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
             options={options()}
             preserveSelection
             focusTarget={props.initialServer}
-            onMove={(option) => setFocused(option.value as string)}
+            onMove={(option) => {
+              setFocused(option.value as string)
+              setConfirming(undefined)
+            }}
             onSelect={(option) => select(option.value as string)}
             actions={[
               {
@@ -159,6 +187,19 @@ export function DialogMcp(props: { initialServer?: string; details?: boolean } =
                   setFocused(option.value as string)
                   toggle(option.value as string)
                 },
+              },
+              {
+                title: "add",
+                command: "dialog.mcp.add",
+                selection: "none",
+                hidden: !manage(),
+                onTrigger: () => dialog.replace(() => <DialogMcpAdd location={current()} />),
+              },
+              {
+                title: "remove",
+                command: "dialog.mcp.remove",
+                hidden: !manage(),
+                onTrigger: (option) => remove(option.value as string),
               },
             ]}
             footerHints={focusedError() ? [{ title: "view error", label: "enter", group: "primary" }] : []}
