@@ -177,7 +177,9 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
         .map_or((false, 0), |t| (tab_is_already_focused(host, input, t, tx), t.retained.row_offset.get()));
     let mut needs_outer = !already_focused;
     if needs_outer {
-        ops::focus_terminal_surface(host);
+        // A press in a split pane's terminal gives that terminal the keyboard, not the
+        // workspace's previously active one (which may be shown in the other pane).
+        ops::select_terminal_tab(host, &input.ws_key, &input.tab_id);
     }
     let (lx, ly, col, row) = input.cell_with_offset(d.x, d.y, row_offset);
     let mods = tx.mods();
@@ -333,7 +335,7 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
                     }
                 }
             }
-            // A drag held at or past the text's top or bottom edge scrolls the terminal
+            // A drag held past the text's top or bottom edge scrolls the terminal
             // ([`poll_edge_scroll`]) until it moves back inside or lets go.
             if held {
                 let dir = edge::edge_dir(d.y - input.origin.1, input.avail_h);
